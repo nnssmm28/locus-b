@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {emptyState,normalizeState,validateState,localDate,shiftDate,weekStart,nextDate,occursOn,findDOI,safeURL,bibtex,citeKey,noteLatex} from '../js/data.js';
+import {renderView} from '../js/views.js';
+import {getForm} from '../js/forms.js';
+import {sampleState} from '../js/demo.js';
+import {parseBibtex} from '../js/bibimport.js';
+const ui=()=>({calendarDate:localDate(),calendarMode:'Month',taskArea:'All',readingQuery:'',readingFilter:'All',notesQuery:'',noteArea:'All',searchQuery:'',logDate:localDate(),insightRange:'7',focusMinutes:'25',focusRemaining:1500,focusRunning:false,focusTask:'',storageMode:'IndexedDB',lastBackup:''});
+test('date handling and recurring tasks',()=>{assert.equal(shiftDate('2027-01-31',1),'2027-02-01');assert.equal(weekStart('2027-01-04'),'2027-01-04');assert.equal(nextDate('2027-01-31','Monthly'),'2027-02-28');assert.equal(nextDate('2027-01-01','Weekly'),'2027-01-08');assert.equal(nextDate('2027-01-01','None'),'')});
+test('calendar recurrence patterns',()=>{assert.equal(occursOn({date:'2027-01-04',repeat:'Weekly'},'2027-01-11'),true);assert.equal(occursOn({date:'2027-01-04',repeat:'Weekly'},'2027-01-03'),false);assert.equal(occursOn({date:'2027-01-31',repeat:'Monthly'},'2027-02-28'),true);assert.equal(occursOn({date:'2027-01-04',repeat:'None'},'2027-01-11'),false)});
+test('backup rejects wrong schema and preserves good state',()=>{assert.equal(validateState(emptyState()),true);const x=sampleState(emptyState().settings);assert.equal(validateState(x),true);assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(x))),x);assert.throws(()=>normalizeState({version:1,tasks:[]}));let bad=structuredClone(x);bad.meals[0].date='bad';assert.equal(validateState(bad),false)});
+test('DOI and URL validation',()=>{assert.equal(findDOI('https://doi.org/10.1234/foo.bar'),'10.1234/foo.bar');assert.equal(safeURL('javascript:alert(1)'),'');assert.equal(safeURL('https://example.org/a'),'https://example.org/a')});
+test('BibTeX and LaTeX export',()=>{let p={id:'12345',title:'An example & test',authors:'Jane Smith',year:'2027',type:'Paper',venue:'Journal'};assert.match(bibtex(p),/@article\{smith2027an12345/);assert.match(bibtex(p),/\\&/);assert.match(noteLatex({title:'Idea #1',body:'100% valid'}),/\\#1/);assert.match(noteLatex({title:'Idea #1',body:'100% valid'}),/100\\%/)});
+test('BibTeX import literal fields and nested braces',()=>{let x=parseBibtex('@article{sample2027, title={A {Nested} Title}, author={Smith, Jane}, year={2027}, doi={10.1234/foo}}\n@book{bookkey,title="An Example",year=2026}');assert.equal(x.length,2);assert.equal(x[0].title,'A {Nested} Title');assert.equal(citeKey(x[0]),'sample2027');assert.equal(x[1].type,'Book')});
+test('all main and detail views render with empty and populated state',()=>{for(const s of [emptyState(),sampleState(emptyState().settings)]){const u=ui(),routes=['today','plan/calendar','plan/tasks','plan/tomorrow','work','projects','project/'+(s.projects[0]?.id||'missing'),'reading','paper/'+(s.papers[0]?.id||'missing'),'notes','note/'+(s.notes[0]?.id||'missing'),'life','journal','wellbeing','exercise','meals','review','insights','focus','settings','privacy','search'];for(const r of routes){const html=renderView(s,u,r);assert.ok(html.includes('<h1'),r);assert.ok(!html.includes('undefined</'),r)}for(const mode of ['Day','Week','Month']){u.calendarMode=mode;assert.ok(renderView(s,u,'plan/calendar').includes('calendar-head'))}}});
+test('all 11 editors render',()=>{const s=sampleState(emptyState().settings);for(const t of ['task','event','project','paper','note','checkin','journal','exercise','meal','prep','review']){const f=getForm(s,t);assert.match(f.html,/data-form=/);assert.match(f.html,/type="submit"/)}});
+test('user text is HTML escaped in views and forms',()=>{const s=sampleState(emptyState().settings);s.tasks[0].title='<img src=x onerror=alert(1)>';const html=renderView(s,ui(),'today');assert.ok(!html.includes('<img src=x'));assert.ok(html.includes('&lt;img'));assert.ok(!getForm(s,'task',{id:s.tasks[0].id}).html.includes('<img src=x'))});
+test('PWA manifest and service worker cache assets resolve',()=>{const manifest=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));for(const i of manifest.icons)assert.ok(fs.existsSync(i.src));assert.equal(manifest.share_target.method,'POST');const shell=fs.readFileSync('sw.js','utf8').match(/const SHELL=\[(.*?)\];/)[1];for(const match of shell.matchAll(/'([^']+)'/g))assert.ok(fs.existsSync(match[1].split('?')[0]),match[1]);});
+test('yearly event recurrence, birth dates, and optional project label',()=>{
+ const birthday={date:'2026-06-03',repeat:'Yearly'};
+ assert.equal(occursOn(birthday,'2027-06-03'),true);
+ assert.equal(occursOn(birthday,'2028-06-03'),true);
+ assert.equal(occursOn(birthday,'2025-06-03'),false);
+ assert.equal(occursOn(birthday,'2027-06-04'),false);
+ const leapBirthday={date:'2024-02-29',repeat:'Yearly'};
+ assert.equal(occursOn(leapBirthday,'2025-02-28'),true);
+ assert.equal(occursOn(leapBirthday,'2028-02-29'),true);
+ assert.equal(occursOn(leapBirthday,'2028-02-28'),false);
+ const form=getForm(emptyState(),'event');
+ assert.match(form.html,/<option value="Yearly"/);
+ assert.match(getForm(emptyState(),'task').html,/Project \(optional\)/);
+});
+
+test('mobile navigation suppresses the desktop wordmark and uses five cells',()=>{
+ const css=fs.readFileSync('styles.css','utf8');
+ const desktop=css.indexOf('@media(min-width:760px)');
+ const logo=css.indexOf('.bottom-nav::before{content:"LOCUS B."');
+ assert.ok(desktop>=0&&logo>desktop);
+ assert.match(css,/@media\(max-width:759\.98px\)\s*\{\s*\.bottom-nav::before\{content:none;display:none\}/);
+ assert.equal((css.match(/\.bottom-nav::before\{content:"LOCUS B\."/g)||[]).length,1);
+ assert.match(css,/grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
+});

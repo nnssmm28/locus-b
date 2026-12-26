@@ -1,0 +1,9 @@
+*.zip
+locus-backup-*.json
+locus-references.bib
+locus-note.*
+node_modules/
+.DS_Store
+Thumbs.db
+
+locus-b-backup-*.json

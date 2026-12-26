@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {openVault} from '../js/vault.js';
+import {localDate} from '../js/data.js';
+
+test('app UI workflow: setup, task, recurring birthday, theme, lock, unlock and reset',async()=>{
+ const nodes=new Map(),listeners=new Map(),store=new Map();
+ const node=name=>{
+  if(!nodes.has(name))nodes.set(name,{innerHTML:'',textContent:'',dataset:{},hidden:false,classList:{add(){},remove(){}},open:false,scrollTop:0,showModal(){this.open=true},close(){this.open=false},querySelector(){return null},addEventListener(){}});
+  return nodes.get(name);
+ };
+ const body=node('body'),doc={querySelector:node,body,documentElement:{dataset:{}},hidden:false,addEventListener(type,fn){const a=listeners.get(type)||[];a.push(fn);listeners.set(type,a)}};
+ globalThis.document=doc;globalThis.location={hash:'#today',search:'',pathname:'/index.html',protocol:'http:'};
+ globalThis.history={pushState(){},replaceState(){}};
+ globalThis.window={addEventListener(){},scrollTo(){}};
+ globalThis.confirm=()=>true;
+ globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+ const native=globalThis.FormData,originalTimeout=globalThis.setTimeout;
+ globalThis.FormData=class{constructor(form){this.fields=form.fields}entries(){return Object.entries(this.fields)}};
+ globalThis.setTimeout=(fn,ms,...args)=>{const t=originalTimeout(fn,ms,...args);t.unref();return t};
+ const pause=ms=>new Promise(r=>originalTimeout(r,ms));
+ const until=async(predicate)=>{for(let i=0;i<100;i++){if(predicate())return;await pause(20)}throw Error('Expected UI state was not reached')};
+ const emit=(type,evt)=>{for(const h of listeners.get(type)||[])h(evt)};
+ const click=dataset=>emit('click',{target:{closest:()=>({dataset,matches:()=>false})},preventDefault(){}});
+ const privateSubmit=(type,fields)=>{
+  const out={textContent:''},button={textContent:'',disabled:false};
+  const form={dataset:{private:type},fields,matches:q=>q==='form[data-private]',querySelector:sel=>sel==='#private-error'?out:button,querySelectorAll(){return []}};
+  emit('submit',{target:form,preventDefault(){}});return out;
+ };
+ const submit=(type,fields)=>emit('submit',{target:{dataset:{form:type,id:'',date:localDate()},fields,matches:q=>q==='form[data-form]'},preventDefault(){}});
+ const password='test planner passphrase';
+ try{
+  await import('../js/app.js?v=2.1.1');
+  await until(()=>node('#gate').innerHTML.includes('Your private space'));
+  assert.match(node('#gate').innerHTML,/За моето цуци буци\./);
+  privateSubmit('setup',{passphrase:password,confirm:password});await until(()=>node('#main').innerHTML.includes('<h1>Today</h1>'));
+  const date=localDate();
+  submit('task',{title:'Private test task',area:'Work',projectId:'',date,time:'',priority:'Normal',repeat:'Daily',description:'',newSubtasks:''});
+  await until(()=>node('#main').innerHTML.includes('Private test task'));
+  submit('task',{title:'Repeating test',area:'Personal',projectId:'',date,time:'',priority:'Normal',repeat:'Daily',description:'',newSubtasks:''});
+  await until(()=>node('#main').innerHTML.includes('Repeating test'));
+  const root=node('#main').innerHTML.match(/aria-label="Complete Repeating test" data-action="toggle-task" data-id="([^"]+)"/)[1];
+  emit('change',{target:{dataset:{action:'toggle-task',id:root},checked:true}});
+  click({nav:'plan/tasks'});
+  const next=node('#main').innerHTML.match(/aria-label="Complete Repeating test" data-action="toggle-task" data-id="([^"]+)"/)[1];
+  assert.notEqual(root,next);
+  click({action:'delete-entry',type:'task',id:next});
+  assert.match(node('#modal').innerHTML,/Skip this occurrence/);
+  assert.match(node('#modal').innerHTML,/Stop repeating/);
+  assert.match(node('#modal').innerHTML,/Delete entire series/);
+  click({action:'stop-task-series',id:next});
+  assert.ok(!node('#main').innerHTML.includes('aria-label="Complete Repeating test"'));
+  assert.match(node('#main').innerHTML,/Mark incomplete: Repeating test/);
+  click({nav:'today'});
+  await until(()=>node('#main').innerHTML.includes('Private test task'));
+  submit('journal',{date,journal:'A free-form entry'});
+  await until(()=>!node('#modal').open);
+  submit('review',{date,reflection:'A free-form weekly note'});
+  click({action:'mood',date,mood:'Overwhelmed'});
+  submit('event',{title:'Birthday',date,allDay:'on',area:'Personal',repeat:'Yearly',notes:''});
+  await until(()=>node('#main').innerHTML.includes('Birthday'));
+  click({action:'theme',value:'red'});
+  await until(()=>doc.documentElement.dataset.theme==='red');
+  click({nav:'settings'});assert.match(node('#main').innerHTML,/Со многу љубов,<br>Нина/);
+  click({nav:'focus'});click({action:'focus-toggle'});
+  click({nav:'privacy'});assert.match(node('#main').innerHTML,/Local encryption enabled/);
+  click({action:'lock'});await until(()=>node('#gate').innerHTML.includes('Welcome back'));
+  assert.equal(node('#main').innerHTML,'');
+  const raw=JSON.parse(store.get('locus-state-v1'));
+  assert.ok(!JSON.stringify(raw).includes('Private test task'));
+  const saved=(await openVault(raw,password)).state;
+  assert.equal(saved.events[0].repeat,'Yearly');assert.equal(saved.settings.theme,'red');assert.ok(saved.activeFocus.running);
+  const retained=saved.tasks.filter(t=>t.title==='Repeating test');
+  assert.equal(retained.length,1);assert.ok(retained[0].done&&retained[0].seriesStopped);
+  assert.equal(saved.days[date].journal,'A free-form entry');assert.equal(saved.days[date].mood,'Overwhelmed');
+  assert.ok(Object.values(saved.reviews).some(r=>r.reflection==='A free-form weekly note'));
+  const failure=privateSubmit('unlock',{passphrase:'wrong password'});
+  await until(()=>failure.textContent.includes('Incorrect passphrase'));
+  privateSubmit('unlock',{passphrase:password});await until(()=>node('#main').innerHTML.includes('Private test task'));
+  click({nav:'focus'});assert.match(node('#main').innerHTML,/In progress/);
+  click({nav:'privacy'});emit('change',{target:{dataset:{input:'autoLock'},value:'1'}});
+  const realNow=Date.now;Date.now=()=>realNow()+61000;
+  try{emit('visibilitychange',{});await until(()=>node('#gate').innerHTML.includes('Welcome back'));}finally{Date.now=realNow}
+  privateSubmit('unlock',{passphrase:password});await until(()=>node('#main').innerHTML.includes('Private test task'));
+  click({nav:'privacy'});click({action:'clear-data'});privateSubmit('reset',{confirmation:'DELETE'});
+  await until(()=>node('#gate').innerHTML.includes('Your private space'));assert.equal(store.has('locus-state-v1'),false);
+ }finally{globalThis.FormData=native;globalThis.setTimeout=originalTimeout;delete globalThis.document;delete globalThis.location;delete globalThis.history;delete globalThis.window;delete globalThis.localStorage;delete globalThis.confirm}
+});

@@ -1,0 +1,94 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const http=require('node:http');
+const path=require('node:path');
+const root=path.resolve(__dirname,'..');
+const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.png':'image/png','.ttf':'font/ttf'};
+const server=http.createServer((req,res)=>{
+ let file=path.join(root,new URL(req.url,'http://localhost').pathname);
+ if(fs.existsSync(file)&&fs.statSync(file).isDirectory())file=path.join(file,'index.html');
+ if(!fs.existsSync(file)){res.writeHead(404);return res.end('not found')}
+ res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');fs.createReadStream(file).pipe(res);
+});
+async function run(){
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const url='http://127.0.0.1:'+server.address().port+'/';
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+ const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true});
+ const p=await ctx.newPage(),errors=[];
+ p.on('pageerror',err=>errors.push(err.message));
+ const wait=async()=>p.waitForTimeout(550);
+ const password='test planner phrase 2026',backupPassword='test backup phrase 2026';
+ await p.goto(url);
+ await p.getByRole('heading',{name:'Your private space'}).waitFor();
+ assert.ok(await p.getByText('За моето цуци буци.').isVisible());
+ await p.locator('input[name=passphrase]').fill(password);
+ await p.locator('input[name=confirm]').fill(password);
+ await p.getByRole('button',{name:'Create private planner'}).click();
+ await p.getByRole('heading',{name:'Today',exact:true}).waitFor();
+ const width=await p.evaluate(()=>({doc:document.documentElement.scrollWidth,win:innerWidth}));assert.equal(width.doc,width.win,'mobile horizontal overflow');
+ // Real layout regression check: no logo as a sixth grid item, all five tabs in one row.
+ const navLayout=await p.evaluate(()=>{
+  const nav=document.querySelector('#nav'),buttons=[...nav.querySelectorAll('.nav-button')];
+  return {logo:getComputedStyle(nav,'::before').content,tops:buttons.map(b=>b.getBoundingClientRect().top),navTop:nav.getBoundingClientRect().top,fabBottom:document.querySelector('#quick-add').getBoundingClientRect().bottom};
+ });
+ assert.equal(navLayout.logo,'none');assert.equal(navLayout.tops.length,5);
+ assert.ok(Math.max(...navLayout.tops)-Math.min(...navLayout.tops)<1,'mobile tabs wrapped');
+ assert.ok(navLayout.fabBottom<=navLayout.navTop,'add button overlaps navigation');
+ await p.getByRole('button',{name:'Quick add'}).click();
+ await p.getByRole('button',{name:'Task',exact:true}).click();
+ await p.locator('input[name=title]').fill('Private test task');
+ await p.locator('select[name=repeat]').selectOption('Daily');
+ await p.getByRole('button',{name:'Save task'}).click();
+ await p.getByRole('button',{name:/Private test task/}).waitFor();
+ await p.getByRole('button',{name:'Quick add'}).click();
+ await p.getByRole('button',{name:'Event',exact:true}).click();
+ await p.locator('input[name=title]').fill('Annual birthday');
+ await p.locator('input[name=allDay]').check();
+ await p.locator('select[name=repeat]').selectOption('Yearly');
+ await p.getByRole('button',{name:'Save event'}).click();
+ await wait();
+ const raw=await p.evaluate(()=>new Promise((resolve,reject)=>{const req=indexedDB.open('locus-planner-v1',1);req.onsuccess=()=>{const db=req.result,r=db.transaction('state').objectStore('state').get('main');r.onsuccess=()=>{resolve(r.result);db.close()};r.onerror=reject}}));
+ assert.equal(raw.format,'locus-b-vault');assert.ok(!JSON.stringify(raw).includes('Private test task'));assert.ok(!JSON.stringify(raw).includes('Annual birthday'));
+ await p.getByRole('button',{name:'Settings',exact:true}).click();
+ await p.getByText('Midnight Red',{exact:true}).click();
+ assert.equal(await p.locator('html').getAttribute('data-theme'),'red');
+ await p.getByText('За моето цуци буци.').waitFor();
+ await p.getByRole('button',{name:'Manage privacy & security'}).click();
+ await p.getByRole('button',{name:'Export encrypted backup'}).click();
+ await p.locator('input[name=passphrase]').fill(backupPassword);
+ await p.locator('input[name=confirm]').fill(backupPassword);
+ const [download]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'Download encrypted backup'}).click()]);
+ const backup=fs.readFileSync(await download.path(),'utf8');assert.equal(JSON.parse(backup).format,'locus-b-vault');assert.ok(!backup.includes('Private test task'));
+ await p.getByRole('button',{name:'Lock now'}).click();
+ await p.getByRole('heading',{name:'Welcome back'}).waitFor();
+ assert.equal(await p.locator('#main').textContent(),'');
+ await p.locator('input[name=passphrase]').fill('incorrect passphrase');
+ await p.getByRole('button',{name:'Unlock',exact:true}).click();
+ await p.getByText(/Incorrect passphrase/).waitFor();
+ await p.locator('input[name=passphrase]').fill(password);
+ await p.getByRole('button',{name:'Unlock',exact:true}).click();
+ await p.getByRole('button',{name:/Private test task/}).waitFor();
+ // Reload must require the passphrase again.
+ await p.reload();await p.getByRole('heading',{name:'Welcome back'}).waitFor();
+ await p.locator('input[name=passphrase]').fill(password);
+ await p.getByRole('button',{name:'Unlock',exact:true}).click();await p.getByRole('button',{name:/Private test task/}).waitFor();
+ await p.getByRole('button',{name:'Settings',exact:true}).click();await p.getByRole('button',{name:'Manage privacy & security'}).click();
+ const chooserPromise=p.waitForEvent('filechooser');await p.getByRole('button',{name:'Restore backup',exact:true}).click();const chooser=await chooserPromise;await chooser.setFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(backup)});
+ await p.locator('input[name=passphrase]').fill(backupPassword);
+ p.once('dialog',d=>d.accept());await p.getByRole('button',{name:'Review and restore'}).click();
+ await p.getByRole('button',{name:/Private test task/}).waitFor();
+ // Lock when inactivity limit elapses; use a mocked clock to avoid waiting a full minute.
+ await p.getByRole('button',{name:'Settings',exact:true}).click();await p.getByRole('button',{name:'Manage privacy & security'}).click();
+ await p.locator('#auto-lock').selectOption('1');await wait();
+ await p.evaluate(()=>{const real=Date.now;Date.now=()=>real()+61000;document.dispatchEvent(new Event('visibilitychange'))});
+ await p.getByRole('heading',{name:'Welcome back'}).waitFor();
+ await p.locator('input[name=passphrase]').fill(password);await p.getByRole('button',{name:'Unlock',exact:true}).click();await p.getByRole('button',{name:/Private test task/}).waitFor();
+ await p.getByRole('button',{name:'Settings',exact:true}).click();await p.getByRole('button',{name:'Manage privacy & security'}).click();await p.getByRole('button',{name:'Delete all data'}).click();
+ await p.locator('input[name=confirmation]').fill('DELETE');await p.getByRole('button',{name:'Permanently delete local data'}).click();
+ await p.getByRole('heading',{name:'Your private space'}).waitFor();
+ assert.deepEqual(errors,[]);
+ await browser.close();console.log('Browser: mobile setup, encryption, annual event, theme, dedication, backup, reload, unlock, restore, automatic lock, deletion passed.');
+}
+run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());
