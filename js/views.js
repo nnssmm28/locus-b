@@ -1,15 +1,15 @@
-import {icon} from './icons.js?v=2.2.0';
-import {localDate,shiftDate,parseDate,dateLabel,weekStart,occursOn,safeURL,citeKey,pendingTasksOn,moodOptions,journalText,reviewText,hasCheckin,normalizeDOI,doiURL,repeatsTask,upcomingTasks} from './data.js?v=2.2.0';
+import {icon} from './icons.js?v=2.2.3';
+import {localDate,shiftDate,parseDate,dateLabel,weekStart,occursOn,safeURL,citeKey,pendingTasksOn,moodOptions,journalText,reviewText,hasCheckin,normalizeDOI,doiURL,repeatsTask,upcomingTasks} from './data.js?v=2.2.3';
 export const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const e=esc;
 export const attr=esc;
 export const btn=(txt,action,attrs='',style='button')=>`<button type="button" class="${style}" data-action="${action}" ${attrs}>${txt}</button>`;
 export const nav=(txt,target,style='text-button')=>`<button type="button" class="${style}" data-nav="${e(target)}">${txt}</button>`;
 export const hero=(title,subtitle='',right='')=>`<header class="hero"><div class="heading-row"><h1>${e(title)}</h1>${right}</div>${subtitle?`<p class="eyebrow">${e(subtitle)}</p>`:''}</header>`;
-export const section=(title,contents,right='')=>`<section class="section"><div class="section-head"><h2>${e(title)}</h2>${right}</div>${contents}</section>`;
-export const empty=(text,action='')=>`<div class="empty">${e(text)}${action?`<br>${action}`:''}</div>`;
-export const seg=(key,values,selected)=>`<div class="segmented" role="group">${values.map(v=>btn(e(v[1]||v[0]),'filter',`data-key="${e(key)}" data-value="${e(v[0])}" aria-pressed="${v[0]===selected}"`,'segment')).join('')}</div>`;
-export const edit=(type,label='Add',id='',extra='')=>btn(e(label),'edit',`data-type="${type}" ${id?`data-id="${e(id)}"`:''} ${extra}`,'text-button');
+export const section=(title,contents,right='')=>`<section class="section"><div class="section-head"><h2>${e(title)}</h2>${right?`<div class="section-actions">${right}</div>`: ''}</div>${contents}</section>`;
+export const empty=(text,action='')=>`<div class="empty">${e(text)}${action?`<div class="empty-action">${action}</div>`:''}</div>`;
+export const seg=(key,values,selected)=>`<div class="segmented ${key==='readingFilter'?'reading-filters':''}" role="group" aria-label="${key==='readingFilter'?'Reading status':'Filter options'}">${values.map(v=>btn(e(v[1]||v[0]),'filter',`data-key="${e(key)}" data-value="${e(v[0])}" aria-pressed="${v[0]===selected}"`,'segment')).join('')}</div>`;
+export const edit=(type,label='Add',id='',extra='',style='text-button')=>btn(e(label),'edit',`data-type="${type}" ${id?`data-id="${e(id)}"`:''} ${extra}`,style);
 const smallDate=s=>s?dateLabel(s,{day:'numeric',month:'short'}):'No due date';
 const today=()=>localDate();
 const priorities=['High','Normal','Low'];
@@ -28,12 +28,12 @@ function taskList(list,emptyText='Nothing here yet.',action=''){
  return list.length?list.slice().sort(taskSort).map(taskRow).join(''):empty(emptyText,action);
 }
 const eventsOn=(s,date)=>s.events.filter(v=>occursOn(v,date)).sort((a,b)=>String(a.allDay?'00:00':a.start||'').localeCompare(String(b.allDay?'00:00':b.start||'')));
-function agenda(s,date,includeTasks=false){
+function agenda(s,date,includeTasks=false,showAdd=true){
  const events=eventsOn(s,date);
  const tasks=includeTasks?pendingTasksOn(s,date):[];
  const deadlines=s.projects.filter(p=>p.deadline===date&&p.status!=='Completed');
- if(!events.length&&!tasks.length&&!deadlines.length)return empty(includeTasks?'No appointments or unfinished tasks.':'No appointments or deadlines.',edit('event','Add an event','',`data-date="${e(date)}"`));
- return `<div class="event-list">${events.map(v=>`<div class="event-row"><span class="event-time">${e(v.allDay?'All day':v.start||'')}</span><span class="event-node"></span><button class="event-detail" data-action="edit" data-type="event" data-id="${e(v.id)}" data-date="${date}">${e(v.title)}<small>${e(v.area)}${v.end&&!v.allDay?' · Until '+e(v.end):''}${v.repeat&&v.repeat!=='None'?' · '+e(v.repeat):''}</small></button>${btn(icon('edit'),'edit',`data-type="event" data-id="${e(v.id)}" data-date="${date}" aria-label="Edit event"`,'icon-btn')}</div>`).join('')}</div>${deadlines.length?`<div class="section-head"><h3>Project deadlines</h3></div>${deadlines.map(p=>`<div class="list-row">${nav(e(p.title),'project/'+p.id)}<span class="tag">Deadline</span></div>`).join('')}`:''}${tasks.length?`<div class="section-head"><h3>Due tasks</h3></div>${taskList(tasks)}`:''}`;
+ if(!events.length&&!tasks.length&&!deadlines.length)return empty(includeTasks?'No appointments or unfinished tasks.':'No appointments or deadlines.',showAdd?edit('event','Add an event','',`data-date="${e(date)}"`):'');
+ return `<div class="event-list">${events.map(v=>`<div class="event-row"><span class="event-time">${e(v.allDay?'All day':v.start||'')}</span><span class="event-node"></span><button class="event-detail" data-action="edit" data-type="event" data-id="${e(v.id)}" data-date="${date}" aria-label="Edit event: ${e(v.title)}"><span class="event-title">${e(v.title)}<small>${e(v.area)}${v.end&&!v.allDay?' · Until '+e(v.end):''}${v.repeat&&v.repeat!=='None'?' · '+e(v.repeat):''}</small></span>${icon('next')}</button></div>`).join('')}</div>${deadlines.length?`<div class="section-head"><h3>Project deadlines</h3></div>${deadlines.map(p=>`<div class="list-row">${nav(e(p.title),'project/'+p.id,'body text-button deadline-link')}<span class="tag">Deadline</span></div>`).join('')}`:''}${tasks.length?`<div class="section-head"><h3>Due tasks</h3></div>${taskList(tasks)}`:''}`;
 }
 const sleepLabel=h=>{const mins=Math.round(Number(h)*60);return Math.floor(mins/60)+'h'+(mins%60?' '+mins%60+'m':'')};
 function checkinCard(s,date){
@@ -51,7 +51,7 @@ function todayView(s){
  section(low?'Essential tasks':'Priorities',taskList(visible,low?'No essential tasks today.':'No tasks due today.',edit('task','Add a task','',`data-date="${d}"`)),nav('All tasks','plan/tasks'))+
  (low&&due.length>visible.length?`<p class="muted section">${due.length-visible.length} other due tasks hidden. ${nav('All tasks','plan/tasks')}</p>`:'')+section('Agenda',agenda(s,d),nav('Calendar','plan/calendar'))+
  (s.settings.dashboard.checkin?checkinCard(s,d):'')+
- (!low?`<div class="grid-two section">${s.settings.dashboard.exercise?`<div class="card"><h3>Exercise</h3><p class="muted">${s.exercise.filter(x=>x.date===d).length?'Logged today':'Not logged'}</p>${edit('exercise','Log exercise','',`data-date="${d}"`)}</div>`:''}${s.settings.dashboard.meals?`<div class="card"><h3>Meals</h3><p class="muted">${s.meals.filter(x=>x.date===d).length} logged</p>${edit('meal','Log a meal','',`data-date="${d}"`)}</div>`:''}</div>`:'')+
+ (!low&&(s.settings.dashboard.exercise||s.settings.dashboard.meals)?`<div class="grid-two section">${s.settings.dashboard.exercise?`<div class="card"><h3>Exercise</h3><p class="muted">${s.exercise.filter(x=>x.date===d).length?'Logged today':'Not logged'}</p>${edit('exercise','Log exercise','',`data-date="${d}"`)}</div>`:''}${s.settings.dashboard.meals?`<div class="card"><h3>Meals</h3><p class="muted">${s.meals.filter(x=>x.date===d).length} logged</p>${edit('meal','Log a meal','',`data-date="${d}"`)}</div>`:''}</div>`:'')+
  (!low&&s.settings.dashboard.tomorrow?section('Tomorrow',`<div class="card"><p class="muted">${e(dateLabel(tomorrow,{weekday:'long',day:'numeric',month:'long'}))} · ${pendingTasksOn(s,tomorrow).length} tasks · ${prep.filter(x=>!x.done).length} preparation items</p>${nav('Prepare tomorrow '+icon('arrow'),'plan/tomorrow')}</div>`):'');
 }
 function monthGrid(s,ui){
@@ -67,25 +67,25 @@ function calendarView(s,ui){
  const mode=ui.calendarMode,date=ui.calendarDate,d=parseDate(date),label=mode==='Month'?d.toLocaleDateString('en-GB',{month:'long',year:'numeric'}):mode==='Week'?dateLabel(weekStart(date),{day:'numeric',month:'short'})+' – '+dateLabel(shiftDate(weekStart(date),6),{day:'numeric',month:'short'}):dateLabel(date,{weekday:'short',day:'numeric',month:'short'});
  return `<div class="form-group calendar-jump"><label for="calendar-jump">Go to date</label><input id="calendar-jump" type="date" data-input="calendarDate" value="${e(date)}"></div>`+seg('calendarMode',[['Day'],['Week'],['Month']],mode)+`<div class="calendar-head">${btn(icon('back'),'calendar-shift','data-step="-1" aria-label="Previous period"','icon-btn')}<h2>${e(label)}</h2>${btn(icon('next'),'calendar-shift','data-step="1" aria-label="Next period"','icon-btn')}</div>`+
  (mode==='Month'?monthGrid(s,ui):mode==='Week'?`<div class="calendar-grid">${['M','T','W','T','F','S','S'].map(x=>`<span class="day-label">${x}</span>`).join('')}${Array.from({length:7},(_,i)=>dayCell(s,ui,shiftDate(weekStart(date),i))).join('')}</div>`:'')+
- section(dateLabel(date,{weekday:'long',day:'numeric',month:'long'}),agenda(s,date,true),btn('Today','select-date',`data-date="${today()}"`,'text-button')+edit('event','+ Event','',`data-date="${date}"`)+edit('task','+ Task','',`data-date="${date}"`))+prepSection(s,date)+btn('Open preparation list','prep-date',`data-date="${date}"`,'button secondary full');
+ section(dateLabel(date,{weekday:'long',day:'numeric',month:'long'}),`<div class="button-row calendar-actions">${edit('event','+ Event','',`data-date="${date}"`,'button secondary')}${edit('task','+ Task','',`data-date="${date}"`,'button secondary')}</div>`+agenda(s,date,true,false),btn('Today','select-date',`data-date="${today()}"`,'text-button'))+prepSection(s,date)+btn('Open preparation list','prep-date',`data-date="${date}"`,'button secondary full');
 }
 function tasksView(s,ui){
  let d=today(),list=[...s.tasks,...pendingTasksOn(s,d).filter(t=>t.virtual)].filter(t=>ui.taskArea==='All'||t.area===ui.taskArea);
  const active=list.filter(t=>!t.done),completed=list.filter(t=>t.done);
- return seg('taskArea',[['All'],['Personal'],['Work']],ui.taskArea)+section('Today & overdue',taskList(active.filter(t=>t.date&&t.date<=d),'No tasks due.',edit('task','Add a task','',`data-area="${e(ui.taskArea==='Work'?'Work':'Personal')}"`)),edit('task','+ Task','',`data-area="${e(ui.taskArea==='Work'?'Work':'Personal')}"`))+
- section('Upcoming',taskList(upcomingTasks(s,d).filter(t=>ui.taskArea==='All'||t.area===ui.taskArea),'No upcoming tasks.')+'<p class="muted">Repeating tasks show their next scheduled occurrence.</p>')+
+ return seg('taskArea',[['All'],['Personal'],['Work']],ui.taskArea)+section('Today & overdue',taskList(active.filter(t=>t.date&&t.date<=d),'No tasks due.'),edit('task','+ Task','',`data-area="${e(ui.taskArea==='Work'?'Work':'Personal')}"`))+
+ section('Upcoming',taskList(upcomingTasks(s,d).filter(t=>ui.taskArea==='All'||t.area===ui.taskArea),'No upcoming tasks.')+'<p class="muted action-help">Repeating tasks show their next scheduled occurrence.</p>')+
  section('Someday',taskList(active.filter(t=>!t.date),'No undated tasks.'))+
  section('Completed',taskList(completed,'No completed tasks yet.'));
 }
 function prepSection(s,date){
  const list=s.prep[date]||[];
- return section('Preparation',list.length?list.map(x=>`<div class="list-row"><label class="check-wrap"><input class="check" type="checkbox" data-action="toggle-prep" data-date="${date}" data-id="${e(x.id)}" ${x.done?'checked':''} aria-label="Complete ${e(x.title)}"></label><button class="body ${x.done?'complete':''}" data-action="edit" data-type="prep" data-date="${date}" data-id="${e(x.id)}">${e(x.title)}<small>${e(x.category||'Preparation')}</small></button></div>`).join(''):empty('No preparation items.',edit('prep','Add an item','',`data-date="${date}"`)),edit('prep','+ Item','',`data-date="${date}"`))
+ return section('Preparation',list.length?list.map(x=>`<div class="list-row"><label class="check-wrap"><input class="check" type="checkbox" data-action="toggle-prep" data-date="${date}" data-id="${e(x.id)}" ${x.done?'checked':''} aria-label="Complete ${e(x.title)}"></label><button class="body ${x.done?'complete':''}" data-action="edit" data-type="prep" data-date="${date}" data-id="${e(x.id)}">${e(x.title)}<small>${e(x.category||'Preparation')}</small></button></div>`).join(''):empty('No preparation items.'),edit('prep','+ Item','',`data-date="${date}"`))
 }
 function tomorrowView(s,ui){
  const date=ui.prepDate||shiftDate(today(),1),tomorrow=shiftDate(today(),1);
  const prior=Object.keys(s.prep).filter(d=>d<date&&(s.prep[d]||[]).some(x=>!x.done)).sort().reverse();
  return hero(date===tomorrow?'Tomorrow':'Preparation',dateLabel(date))+back('plan/calendar','Plan')+datePicker({...ui,prepDate:date},'prepDate')+
- section('Priorities',taskList(pendingTasksOn(s,date),'No tasks scheduled.',edit('task','Add a task','',`data-date="${date}"`)),edit('task','+ Task','',`data-date="${date}"`))+
+ section('Priorities',taskList(pendingTasksOn(s,date),'No tasks scheduled.'),edit('task','+ Task','',`data-date="${date}"`))+
  prepSection(s,date)+(date<tomorrow&&(s.prep[date]||[]).some(x=>!x.done)?btn('Move unfinished to tomorrow','carry-prep',`data-date="${e(date)}"`,'button secondary full section'):'')+section('Appointments',agenda(s,date))+
  (prior.length?section('Earlier unfinished preparation',prior.map(d=>`<div class="list-row"><button class="body" data-action="prep-date" data-date="${e(d)}">${e(dateLabel(d))}<small>${s.prep[d].filter(x=>!x.done).length} unfinished</small></button></div>`).join('')):'')+
  (Object.keys(s.prep).some(d=>d!==date&&!prior.includes(d)&&(s.prep[d]||[]).length)?section('Other preparation dates',Object.keys(s.prep).filter(d=>d!==date&&!prior.includes(d)&&s.prep[d].length).sort().reverse().map(d=>`<div class="list-row"><button class="body" data-action="prep-date" data-date="${e(d)}">${e(dateLabel(d))}<small>${s.prep[d].length} items</small></button></div>`).join('')):'');
@@ -126,7 +126,7 @@ function readingView(s,ui){
  return hero('Reading','Your library of saved resources')+back('work','Work')+
  `<input type="search" class="search-field" data-input="readingQuery" value="${e(ui.readingQuery)}" placeholder="Search resources" aria-label="Search resources" style="margin-bottom:14px">`+
  seg('readingFilter',[['All'],['To read'],['Reading'],['Finished','Done'],['Favorites','Starred']],ui.readingFilter)+section('Resources',list.map(paperRow).join('')||empty(query?'No matching resources.':'Nothing saved here yet.'),edit('paper','+ Resource'))+
- `<div class="button-row">${btn('Export all BibTeX','export-bib','','button secondary')}${btn('Import .bib','import-bib','','button secondary')}</div><p class="muted">Bibliography exports are not encrypted.</p>${btn('Check for existing duplicates','review-duplicates','','text-button')}`;
+ `<section class="section bibliography"><h2>Bibliography</h2><div class="card action-card"><div class="button-row">${btn('Import .bib','import-bib','','button secondary')}${btn('Export all BibTeX','export-bib','','button secondary')}</div><p class="muted action-help">Bibliography exports are not encrypted.</p><div class="action-divider">${btn('Check for existing duplicates','review-duplicates','','text-button')}</div></div></section>`;
 }
 function paperView(s,id){
  const p=s.papers.find(x=>x.id===id);if(!p)return hero('Resource unavailable')+back('reading');
@@ -134,11 +134,11 @@ function paperView(s,id){
  return hero(p.title,[p.type,p.year,p.venue].filter(Boolean).join(' · '))+back('reading','Research library')+
  `<div class="label-row">${[p.status,p.favorite?'Favorite':'',p.tags].filter(Boolean).map(tag).join('')}${project?nav(e(project.title),'project/'+project.id,'badge'):''}</div>`+
  (p.authors?`<p class="muted">${e(p.authors)}</p>`:'')+
- `<div class="button-row section">${edit('paper','Edit resource',p.id)}${btn(p.favorite?'Remove favorite':'Favorite','favorite-paper',`data-id="${e(p.id)}"`,'text-button')}${(safeURL(p.url)||normalizeDOI(p.doi))?`<a class="text-button" href="${e(safeURL(p.url)||doiURL(p.doi))}" target="_blank" rel="noopener noreferrer">Open source ${icon('arrow')}</a>`:''}</div>`+
+ `<div class="button-row section detail-actions">${edit('paper','Edit resource',p.id,'','button secondary')}${btn(p.favorite?'Remove favorite':'Favorite','favorite-paper',`data-id="${e(p.id)}"`,'button secondary')}${(safeURL(p.url)||normalizeDOI(p.doi))?`<a class="button secondary" href="${e(safeURL(p.url)||doiURL(p.doi))}" target="_blank" rel="noopener noreferrer">Open source ${icon('arrow')}</a>`:''}</div>`+
  (p.doi?section('DOI',`<p class="detail-text">${e(p.doi)}</p>`):'')+(p.isbn?section('ISBN',`<p class="detail-text">${e(p.isbn)}${p.edition?' · '+e(p.edition):''}</p>`):'')+
  section('Key takeaways',p.takeaways?`<p class="detail-text">${e(p.takeaways)}</p>`:empty('Add your own takeaways.',edit('paper','Edit',p.id)))+
  section('Notes',p.notes?`<p class="detail-text">${e(p.notes)}</p>`:empty('No notes yet.',edit('paper','Edit',p.id)))+
- section('Citations',`<div class="card"><p class="muted">Citation key: ${e(citeKey(p))}</p><div class="button-row" style="margin-top:14px">${btn('Copy BibTeX','copy-bib',`data-id="${e(p.id)}"`,'button secondary')}${btn('Copy citation','copy-cite',`data-id="${e(p.id)}"`,'button secondary')}</div>${btn('Download .bib','export-bib',`data-id="${e(p.id)}"`,'text-button')}</div>`);
+ section('Citations',`<div class="card action-card"><p class="muted">Citation key: ${e(citeKey(p))}</p><div class="button-row" style="margin-top:14px">${btn('Copy BibTeX','copy-bib',`data-id="${e(p.id)}"`,'button secondary')}${btn('Copy citation','copy-cite',`data-id="${e(p.id)}"`,'button secondary')}</div><div class="action-divider">${btn('Download .bib','export-bib',`data-id="${e(p.id)}"`,'text-button')}</div></div>`);
 }
 function noteRow(n){
  return `<div class="list-row"><button class="body" data-nav="note/${e(n.id)}">${n.pinned?icon('pin')+' ':''}${e(n.title||'Untitled note')}<small>${e(n.area||'Personal')}${n.tags?' · '+e(n.tags):''} · ${e(smallDate((n.updated||n.created||'').slice(0,10)))}</small></button>${icon('next')}</div>`;
@@ -152,8 +152,8 @@ function notesView(s,ui){
 function noteView(s,id){
  const n=s.notes.find(n=>n.id===id);if(!n)return hero('Note unavailable')+back('notes');const project=s.projects.find(p=>p.id===n.projectId);
  return hero(n.title||'Untitled note')+back('notes','Notes')+
- `<div class="label-row">${[n.area,n.tags,n.pinned?'Pinned':''].filter(Boolean).map(tag).join('')}${project?nav(e(project.title),'project/'+project.id,'badge'):''}</div><p class="detail-text">${e(n.body)}</p><div class="button-row section" style="margin-top:20px">${edit('note','Edit note',id)}${btn(n.pinned?'Unpin':'Pin note','pin-note',`data-id="${e(id)}"`,'text-button')}</div>`+
- section('Export',`<p class="muted">Exported notes are not encrypted.</p><div class="button-row">${['txt','md','tex'].map(x=>btn('.'+x,'export-note',`data-id="${e(id)}" data-format="${x}"`,'button secondary')).join('')}</div>`);
+ `<div class="label-row">${[n.area,n.tags,n.pinned?'Pinned':''].filter(Boolean).map(tag).join('')}${project?nav(e(project.title),'project/'+project.id,'badge'):''}</div><p class="detail-text">${e(n.body)}</p><div class="button-row section detail-actions">${edit('note','Edit note',id,'','button secondary')}${btn(n.pinned?'Unpin':'Pin note','pin-note',`data-id="${e(id)}"`,'button secondary')}</div>`+
+ section('Export',`<div class="card action-card"><div class="button-row export-formats">${['txt','md','tex'].map(x=>btn('.'+x,'export-note',`data-id="${e(id)}" data-format="${x}"`,'button secondary')).join('')}</div><p class="muted action-help">Exported notes are not encrypted.</p></div>`);
 }
 const journalRows=s=>Object.entries(s.days).filter(([date,x])=>hasText(journalText(x))).sort(([a],[b])=>b.localeCompare(a));
 function lifeView(s){
@@ -248,7 +248,7 @@ function settingsView(s,ui){
  section('Privacy & security',`<div class="card"><p class="muted">Local encryption, automatic lock, encrypted backups and data deletion.</p>${nav('Manage privacy & security','privacy','button secondary full')}</div>`)+
  section('Try LOCUS B.',`<div class="card"><p class="muted">Optional fictional data for previewing the app. Available only when the planner has no entries.</p>${btn('Load example data','demo','','button secondary full')}</div>`)+
  section('Installation',`<div class="card"><p class="muted">Use Chrome’s Install app option on Android when available. Install first to enable the supported Android share target. Keep regular backups.</p>${btn('Install LOCUS B.','install','','text-button')}</div>`)+
- section('About LOCUS B.',`<div class="card about-card"><div class="about-wordmark">LOCUS <span>B.</span></div>${dedication()}<p class="status">Version 2.2.0</p></div>`);
+ section('About LOCUS B.',`<div class="card about-card"><div class="about-wordmark">LOCUS <span>B.</span></div>${dedication()}<p class="status">Version 2.2.3</p></div>`);
 }
 export function renderView(s,ui,route){
  const [name,sub,id]=route.split('/');
